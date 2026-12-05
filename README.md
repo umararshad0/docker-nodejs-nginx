@@ -1,57 +1,51 @@
 # Dockerized Node.js Application Behind Nginx
 
-A Docker Compose stack that routes browser traffic through Nginx to a private Node.js and Express service.
+A containerized Node.js and Express application deployed behind an Nginx reverse proxy using Docker Compose. The stack demonstrates container networking, service discovery, health checks, local TLS, and reverse-proxy troubleshooting.
 
-## Problem & Solution
+## Problem Statement
 
-- **Problem:** Running an app and reverse proxy in separate containers can fail when ports, readiness, or service discovery are misconfigured.
-- **Approach:** The project connects Nginx and Node.js on a Compose network and uses a health check before proxy startup.
-- **Outcome:** It demonstrates a reproducible request path, local TLS, and practical troubleshooting for proxy errors.
+Running an application server and reverse proxy in separate containers introduces operational challenges. Incorrect port mappings, unavailable upstream services, container startup order, and service discovery issues can prevent requests from reaching the application.
 
-## Screenshots
+## Solution
 
-<table>
-  <tr>
-    <td align="center" valign="top">
-      <img src="docs/screenshots/container-status.png" alt="Docker Compose container status" width="420">
-      <br><sub>Docker Compose container status</sub>
-    </td>
-    <td align="center" valign="top">
-      <img src="docs/screenshots/docker-network.png" alt="Docker network inspection" width="420">
-      <br><sub>Docker network inspection</sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" valign="top">
-      <img src="docs/screenshots/http-access.png" alt="Node.js application accessed through localhost" width="420">
-      <br><sub>Node.js application accessed through localhost</sub>
-    </td>
-    <td align="center" valign="top">
-      <img src="docs/screenshots/docker-setup.png" alt="Docker application troubleshooting" width="420">
-      <br><sub>Docker application troubleshooting</sub>
-    </td>
-  </tr>
-</table>
+This project implements a multi-container architecture in which Nginx handles incoming browser traffic and forwards requests to a private Node.js service over a dedicated Docker network.
 
-## Architecture Diagram
+Docker Compose manages the services and their dependencies, while a Node.js health endpoint allows Docker to check application availability before Nginx starts.
+
+The implementation also includes local HTTPS, container health monitoring, and a documented troubleshooting workflow for diagnosing upstream failures.
+
+## Architecture
 
 ![Docker Node.js Nginx Architecture](docs/screenshots/docker-nodejs-nginx-architecture.drawio.png)
 
-### Architecture Notes
+### Request Flow
 
 ```text
                     Browser
                        |
-                       | http://localhost:8080
+             http://localhost:8080
+                       |
                        v
               +------------------+
               |      Nginx       |
-              | Reverse Proxy    |
+              |  Reverse Proxy   |
               |    Port 80       |
               +--------+---------+
                        |
-                       | Docker network
-                       | node-app:3000
+                HTTP redirect
+                       |
+             https://localhost:8443
+                       |
+                       v
+              +------------------+
+              |      Nginx       |
+              |   TLS / HTTPS    |
+              |    Port 443      |
+              +--------+---------+
+                       |
+                Docker network
+                  node-app:3000
+                       |
                        v
               +------------------+
               |     Node.js      |
@@ -60,32 +54,29 @@ A Docker Compose stack that routes browser traffic through Nginx to a private No
               +------------------+
 ```
 
-### Request Flow
+### Request Processing
 
 1. The browser sends a request to `localhost:8080`.
-2. Docker forwards host port `8080` to port `80` inside the Nginx container.
-3. Nginx receives the request.
-4. Nginx forwards the request to the `node-app` service on port `3000`.
-5. Docker's internal DNS resolves `node-app` to the Node.js container.
-6. Node.js processes the request.
-7. Nginx returns the response to the browser.
+2. Docker maps host port `8080` to Nginx port `80`.
+3. Nginx redirects HTTP traffic to HTTPS.
+4. The browser connects through host port `8443`, mapped to Nginx port `443`.
+5. Nginx forwards the request to `node-app:3000` over the Docker network.
+6. Docker's internal DNS resolves `node-app` to the Node.js container.
+7. Express processes the request.
+8. Nginx returns the application response to the browser.
 
-## Project Details
+## Technology Stack
 
-### Technologies
+- **Containerization:** Docker
+- **Orchestration:** Docker Compose
+- **Application Runtime:** Node.js
+- **Web Framework:** Express
+- **Reverse Proxy:** Nginx
+- **Networking:** Docker bridge network
+- **Availability Checks:** Docker health checks
+- **Transport Security:** Local TLS with OpenSSL
 
-
-* Docker
-* Docker Compose
-* Node.js
-* Express
-* Nginx
-* Docker bridge networking
-* Docker health checks
-
-
-### Project Structure
-
+## Project Structure
 
 ```text
 docker-nodejs-nginx/
@@ -98,57 +89,57 @@ docker-nodejs-nginx/
 ├── docker-compose.yml
 ├── .dockerignore
 ├── .gitignore
+├── docs/
+│   └── screenshots/
 └── README.md
 ```
 
-### Docker Concepts Demonstrated
+## Implementation
 
+### 1. Docker Image
 
-#### Dockerfile
+The `Dockerfile` builds the Node.js application image using an official Alpine-based Node.js image.
 
-The `Dockerfile` builds the Node.js application image using the official Alpine-based Node.js image.
+The application runtime and dependencies are installed inside the container, avoiding the need to install Node.js directly on the host machine.
 
-Node.js and npm run inside the container, so the application runtime does not need to be installed directly on the host machine.
+### 2. Docker Compose Services
 
-#### Image vs Container
+Docker Compose manages two application services:
 
-A Docker image is the packaged template containing the application and its runtime environment.
+| Service | Responsibility |
+|---|---|
+| `nginx` | Receives browser traffic, handles TLS, and proxies requests |
+| `node-app` | Runs the Express application on port `3000` |
 
-A container is a running instance created from that image.
-
-#### Docker Networking
-
-The Nginx and Node.js containers communicate through a dedicated Docker bridge network:
+Both services communicate through a dedicated Docker bridge network:
 
 ```text
 app-network
 ```
 
-Nginx reaches the Node.js application using the Docker Compose service name:
+Nginx uses the Compose service name to reach the application:
 
 ```text
 node-app:3000
 ```
 
-The configuration does not depend on manually assigned container IP addresses.
+This uses Docker's internal DNS rather than manually assigned container IP addresses.
 
-#### Port Exposure
+### 3. Port Mapping
 
-Only Nginx publishes a port to the host:
+Only Nginx publishes ports to the host.
 
-```text
-localhost:8080 → nginx:80
-```
+| Host Port | Container Port | Purpose |
+|---|---|---|
+| `8080` | `80` | HTTP redirect |
+| `8443` | `443` | HTTPS application access |
+| Not published | `3000` | Internal Node.js application |
 
-The Node.js application listens on port `3000` internally.
+The Node.js service remains accessible through the Docker network rather than directly through a host-published port.
 
-Therefore, users access the application through Nginx rather than directly accessing the Node.js container.
+### 4. Health Checks and Service Dependencies
 
-
-### Health Check
-
-
-The Node.js application provides a health endpoint:
+The Node.js application exposes a health endpoint:
 
 ```text
 GET /health
@@ -162,9 +153,9 @@ Expected response:
 }
 ```
 
-Docker Compose uses this endpoint to determine whether the Node.js service is healthy.
+Docker uses this endpoint to determine whether the Node.js service is healthy.
 
-Nginx is configured with:
+Nginx is configured with a health-based dependency:
 
 ```yaml
 depends_on:
@@ -172,78 +163,104 @@ depends_on:
     condition: service_healthy
 ```
 
-This causes the Nginx service to wait until the Node.js service passes its health check before starting.
+This makes Docker Compose wait for the Node.js service to pass its configured health check before starting Nginx.
 
+## Screenshots
 
-### Running the Project
+| Docker Compose Container Status | Docker Network Inspection |
+|:---:|:---:|
+| ![Docker Compose container status](docs/screenshots/container-status.png) | ![Docker network inspection](docs/screenshots/docker-network.png) |
+| HTTP Application Access | Docker Setup and Troubleshooting |
+| ![Node.js application accessed through localhost](docs/screenshots/http-access.png) | ![Docker application troubleshooting](docs/screenshots/docker-setup.png) |
 
+## Installation and Deployment
 
-#### Prerequisites
+### Prerequisites
 
 Install:
 
-* Docker Desktop
-* Docker Compose
+- Docker Desktop
+- Docker Compose
+- OpenSSL
 
-Verify the installation:
+Verify the installations:
 
 ```bash
 docker --version
 docker compose version
+openssl version
 ```
 
-#### Start the Application
-
-Clone the repository and enter the project directory:
+### Clone the Repository
 
 ```bash
 git clone https://github.com/umararshad0/docker-nodejs-nginx.git
 cd docker-nodejs-nginx
 ```
 
-Generate the local demo certificate first. The certificate and key are ignored by Git:
+### Generate a Local TLS Certificate
+
+The project uses a self-signed certificate for local HTTPS testing.
+
+Create the certificate directory:
 
 ```bash
 mkdir -p nginx/certs
+```
+
+Generate the certificate and private key:
+
+```bash
 openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
   -keyout nginx/certs/server.key \
   -out nginx/certs/server.crt \
   -subj "/CN=localhost" \
   -addext "subjectAltName=DNS:localhost,IP:127.0.0.1"
+```
+
+Restrict access to the private key:
+
+```bash
 chmod 600 nginx/certs/server.key
 ```
 
-Build the image and start the services:
+The certificate and key are intended for local testing and should not be committed to the repository.
+
+### Build and Start the Services
 
 ```bash
 docker compose up -d --build
 ```
 
-Check the services:
+Check the service status:
 
 ```bash
 docker compose ps
 ```
 
-The Node.js service should show a healthy status. The HTTP endpoint redirects to HTTPS; open `https://localhost:8443` and accept the local certificate warning, or use `curl -k https://localhost:8443` for a local smoke check. Do not use `-k` for production requests.
+The Node.js service should report a healthy status before Nginx starts.
 
-#### Test the Application
+## Application Verification
 
-Open the application over HTTPS in a browser:
+### Access Through HTTPS
+
+Open the application:
 
 ```text
 https://localhost:8443
 ```
 
-The HTTP endpoint redirects to HTTPS. For a local request with the self-signed certificate, use:
+Because the certificate is self-signed, the browser will display a certificate warning. This is expected for the local demonstration.
+
+Alternatively, run:
 
 ```bash
 curl -k https://localhost:8443
 ```
 
-The local certificate is not trusted by your operating system. Do not use `-k` with production services.
+The `-k` option disables certificate verification and is suitable only for this local self-signed certificate test. Do not use it for production requests.
 
-Example response:
+### Example Application Response
 
 ```json
 {
@@ -253,7 +270,7 @@ Example response:
 }
 ```
 
-Test the health endpoint:
+### Test the Health Endpoint
 
 ```bash
 curl -k https://localhost:8443/health
@@ -267,96 +284,99 @@ Expected response:
 }
 ```
 
+### Verify HTTP Redirection
 
-### Troubleshooting
+The HTTP endpoint redirects requests to HTTPS:
 
+```bash
+curl -I http://localhost:8080
+```
 
-#### Nginx Returns 502 Bad Gateway
+## Troubleshooting
 
-A `502 Bad Gateway` can occur when Nginx cannot reach its upstream Node.js application.
+### Diagnosing a 502 Bad Gateway
 
-First check the service status:
+A `502 Bad Gateway` response can occur when Nginx cannot communicate with its upstream Node.js application.
+
+Start by checking the service status:
 
 ```bash
 docker compose ps
 ```
 
-Check Nginx logs:
+Inspect Nginx logs:
 
 ```bash
 docker compose logs nginx --tail=20
 ```
 
-Check Node.js logs:
+Inspect Node.js logs:
 
 ```bash
 docker compose logs node-app
 ```
 
-If the Node.js service is stopped, start it:
+If the Node.js service is stopped, restore it:
 
 ```bash
 docker compose start node-app
 ```
 
-Then test the application again:
+Verify the application again:
 
 ```bash
 curl -k https://localhost:8443
 ```
 
-#### Example Troubleshooting Scenario
+### Example Failure and Recovery Scenario
 
 During testing, the Node.js container was intentionally stopped while Nginx remained running.
 
-The request:
-
-```bash
-curl -k https://localhost:8443
-```
-
-returned:
+The application request returned:
 
 ```text
 502 Bad Gateway
 ```
 
-Nginx logs showed that the upstream Node.js service was unreachable.
-
-The issue was diagnosed using:
+The issue was investigated using:
 
 ```bash
 docker compose ps
 docker compose logs nginx --tail=20
 ```
 
-The Node.js service was then restored:
+The Nginx logs indicated that the upstream Node.js service was unavailable.
+
+The Node.js service was restored:
 
 ```bash
 docker compose start node-app
 ```
 
-The application returned successfully again.
+A subsequent request confirmed that the application was reachable again.
 
-This demonstrates a basic troubleshooting workflow:
+The troubleshooting process:
 
 ```text
 502 Bad Gateway
-       ↓
+       |
+       v
 Check service status
-       ↓
-Check reverse-proxy logs
-       ↓
+       |
+       v
+Inspect reverse-proxy logs
+       |
+       v
 Identify unavailable upstream
-       ↓
-Recover affected service
-       ↓
+       |
+       v
+Restore affected service
+       |
+       v
 Verify end-to-end request
 ```
 
-
-### Useful Docker Commands
-
+## Useful Docker Commands
 
 Check running services:
 
@@ -364,7 +384,7 @@ Check running services:
 docker compose ps
 ```
 
-View all logs:
+View all service logs:
 
 ```bash
 docker compose logs
@@ -400,89 +420,74 @@ Stop and remove the services:
 docker compose down
 ```
 
-Rebuild the application:
+Rebuild and restart:
 
 ```bash
 docker compose up -d --build
 ```
 
+## Container Persistence and Volumes
 
-### Persistence and Volumes
+Docker containers have writable filesystems associated with their lifecycle. Data stored only inside a container can be lost when that container is removed.
 
+Named Docker volumes provide persistent storage that can survive container replacement.
 
-Docker volumes were also tested separately to understand container persistence.
+Volumes are useful for stateful workloads such as:
 
-A container's writable filesystem is tied to that container. Data stored in a named Docker volume can survive the deletion of the container.
+- Databases
+- Uploaded files
+- Application-generated data
 
-This distinction is important for stateful workloads such as:
+The Node.js application in this project is stateless and does not require a persistent volume.
 
-* Databases
-* Uploaded files
-* Application-generated persistent data
+## Security Considerations
 
-The Node.js application in this project is stateless, so it does not require a persistent volume.
+The architecture keeps the Node.js application behind the Nginx reverse proxy.
 
+Key implementation considerations:
 
-### Security Considerations
+- Only Nginx publishes ports to the host.
+- The Node.js application communicates over the internal Docker network.
+- The application is not directly exposed through a host-published port.
+- Local TLS provides HTTPS testing.
+- Certificate and private-key files are excluded from version control.
+- Sensitive configuration files such as `.env` are excluded through `.gitignore`.
 
+The self-signed certificate is for local demonstration purposes. A production deployment requires a trusted certificate and appropriate TLS configuration.
 
-The Node.js application is kept behind the Nginx reverse proxy.
+## Engineering Areas
 
-Only Nginx publishes a host port:
+- Docker image creation and container execution
+- Docker Compose service orchestration
+- Port mapping and container networking
+- Docker DNS and service discovery
+- Nginx reverse proxy configuration
+- HTTP-to-HTTPS redirection
+- Local TLS certificate generation
+- Docker health checks
+- Service dependency management
+- Container logs and troubleshooting
+- Diagnosing and recovering from upstream failures
+- Docker volumes and persistence
+- Git and GitHub version control
 
-```text
-8080 → 80
-```
+## Future Improvements
 
-The Node.js port remains internal to the Docker network.
+- Production-grade TLS with a trusted certificate
+- Environment-based application configuration
+- Further Nginx security and performance hardening
+- Docker image size and build optimization
+- GitHub Actions CI/CD integration
+- AWS deployment
+- Terraform infrastructure provisioning
+- Container monitoring and centralized logging
+- Kubernetes deployment
 
-The repository also excludes sensitive files such as:
+## Project Outcome
 
-```text
-*.pem
-.env
-.env.*
-```
+This project implements a multi-container web application architecture with Nginx acting as the public entry point and Node.js running as an internal application service.
 
-through `.gitignore`.
-
-
-### Lessons Learned
-
-
-This project provided hands-on experience with:
-
-* Building Docker images
-* Running containers
-* Docker port mapping
-* Docker bridge networks
-* Container-to-container communication
-* Docker DNS and service names
-* Nginx reverse proxying
-* Docker Compose
-* Health checks
-* Compose service dependencies
-* Docker volumes and persistence
-* Container troubleshooting
-* Diagnosing HTTP 502 errors
-* Git and GitHub workflow
-* Keeping secrets and unnecessary files out of source control
-
-
-### Future Improvements
-
-
-Possible extensions include:
-
-* Trusted TLS certificate and managed key for deployment
-* Environment-based configuration
-* Production-grade Nginx configuration
-* Docker image optimization
-* CI/CD with GitHub Actions
-* Deployment to AWS
-* Terraform infrastructure as code
-* Container monitoring and logging
-* Kubernetes deployment
+It demonstrates how Docker Compose, service discovery, health checks, reverse proxying, and local TLS work together to provide a reproducible deployment and a structured approach to diagnosing container communication failures.
 
 ## Author
 
