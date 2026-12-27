@@ -1,12 +1,17 @@
+
 {
   "name": "docker-nodejs-nginx",
   "version": "1.0.0",
   "description": "Dockerized Node.js application behind an Nginx reverse proxy",
   "main": "app.js",
   "scripts": {
-    "start": "node app.js"
+    "start": "node app.js",
+    "test": "node --test"
   },
   "dependencies": {
     "express": "^5.1.0"
+  },
+  "devDependencies": {
+    "supertest": "^7.1.4"
   }
 }
